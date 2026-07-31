@@ -1,6 +1,6 @@
 const poolData = {
-  UserPoolId: 'eu-north-1_XXXXXXX', // REPLACE_ME
-  ClientId: 'xxxxxxxxxxxxxxxxxxxxxxxxxx' // REPLACE_ME
+  UserPoolId: 'eu-north-1_twXlq6qhO',
+  ClientId: '26o48t23ti3lga2gnmlq6nfehs'
 };
 
 let userPool = null;
