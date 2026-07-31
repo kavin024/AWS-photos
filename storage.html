@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>AWS Photos — Storage</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+
+  <aside class="sidebar">
+    <a href="index.html" class="brand" style="text-decoration:none;">
+      <div class="brand-mark">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10Z"/></svg>
+      </div>
+      <span class="brand-name">AWS Photos</span>
+    </a>
+
+    <nav>
+      <a href="index.html" class="nav-item">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        Dashboard
+      </a>
+      <a href="gallery.html" class="nav-item">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+        Gallery
+      </a>
+      <a href="upload.html" class="nav-item">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        Upload
+      </a>
+      <a href="storage.html" class="nav-item active">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>
+        Storage
+      </a>
+      <a href="profile.html" class="nav-item">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>
+        Profile
+      </a>
+      <a href="#" class="nav-item">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        Settings
+      </a>
+    </nav>
+  </aside>
+
+  <header class="topbar">
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      Search photos…
+    </div>
+    <div class="topbar-right">
+      <a href="upload.html" class="btn-upload">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></svg>
+        Upload
+      </a>
+      <div class="storage-pill"><span class="dot"></span><span data-bind="storage-pct-rounded">4%</span></div>
+      <div class="icon-btn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+        <span class="badge"></span>
+      </div>
+      <a href="profile.html" class="avatar">K</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="eyebrow">Analytics</div>
+    <h1 class="greeting">Storage</h1>
+    <p class="subtext">See how your storage is being used across your photos.</p>
+
+    <div class="storage-hero">
+      <div class="ring-wrap">
+        <svg width="160" height="160" viewBox="0 0 160 160">
+          <circle cx="80" cy="80" r="70" fill="none" stroke="#EFEEEA" stroke-width="12"/>
+          <circle cx="80" cy="80" r="70" fill="none" stroke="#1F9D6E" stroke-width="12"
+                  stroke-linecap="round" data-bind-ring
+                  stroke-dasharray="439.8" stroke-dashoffset="421.4"/>
+        </svg>
+        <div class="ring-label">
+          <div class="ring-pct" data-bind="storage-pct">4.4%</div>
+          <div class="ring-sub">of <span data-bind="storage-limit">100 MB</span></div>
+        </div>
+      </div>
+
+      <div class="hero-info">
+        <h2>Storage usage</h2>
+        <p><span data-bind="storage-used">4.39 MB</span> used, <span data-bind="storage-remaining">95.61 MB</span> remaining on your free plan.</p>
+        <div class="hero-stats">
+          <div>
+            <div class="stat-label">Used</div>
+            <div class="stat-value" data-bind="storage-used">4.39 MB</div>
+          </div>
+          <div>
+            <div class="stat-label">Remaining</div>
+            <div class="stat-value" data-bind="storage-remaining">95.61 MB</div>
+          </div>
+          <div>
+            <div class="stat-label">Total limit</div>
+            <div class="stat-value" data-bind="storage-limit">100 MB</div>
+          </div>
+        </div>
+      </div>
+
+      <button class="btn-secondary">Upgrade plan</button>
+    </div>
+
+    <div class="breakdown-card">
+      <h3>Storage breakdown</h3>
+      <div class="breakdown-bar">
+        <div class="seg used" data-bind-width="storage-pct" style="width:4.4%"></div>
+      </div>
+      <div class="legend">
+        <div class="legend-item"><span class="legend-dot used"></span><span data-bind="breakdown-used-caption">Used — 4.39 MB</span></div>
+        <div class="legend-item"><span class="legend-dot free"></span><span data-bind="breakdown-free-caption">Free — 95.61 MB</span></div>
+      </div>
+    </div>
+
+    <h3 class="section-title">Overview</h3>
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-label">Photos uploaded</div>
+        <div class="stat-value" data-bind="photo-count">2</div>
+        <div class="stat-caption">Across your library</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Largest photo</div>
+        <div class="stat-value" data-bind="largest-photo-size">3.10 MB</div>
+        <div class="stat-caption" data-bind="largest-photo-name">still_life.jpg</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Average file size</div>
+        <div class="stat-value" data-bind="average-photo-size">2.20 MB</div>
+        <div class="stat-caption">Per photo</div>
+      </div>
+    </div>
+
+    <div class="section-header">
+      <h3 class="section-title">Recent uploads</h3>
+      <span class="view-all">View all</span>
+    </div>
+    <div class="gallery-grid" data-gallery="storage">
+      <!-- Rendered from PhotoStore by js/app.js -->
+    </div>
+  </main>
+
+</div>
+<script src="js/photo-store.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
