@@ -73,6 +73,13 @@ function configureAWSCredentials(idToken) {
       'cognito-idp.eu-north-1.amazonaws.com/eu-north-1_twXlq6qhO': idToken
     }
   });
+  AWS.config.credentials.refresh(function(err) {
+  if (err) {
+    console.error('AWS credential error:', err);
+  } else {
+    console.log('AWS credentials loaded');
+  }
+});
 }
 
 // Global hook to restore AWS credentials if already logged in
