@@ -242,7 +242,7 @@ async function handleFileSelection(fileList) {
     }
   } catch(err) {
     console.error("Failed to upload file(s):", err);
-    alert("Error uploading file. Check console.");
+    alert("Error uploading file: " + err.message + "\n\nCode: " + (err.code || 'Unknown') + "\nRequest ID: " + (err.requestId || 'N/A'));
   } finally {
     if (uploadBtn && originalText) uploadBtn.textContent = originalText;
   }
