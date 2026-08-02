@@ -86,6 +86,12 @@ function login(email, password, callback) {
       localStorage.setItem('aws_token', idToken);
       localStorage.setItem('aws_user', email);
 
+      if (typeof AWS === 'undefined') {
+        console.log('[Auth] AWS SDK not loaded on this page — skipping S3 credential refresh for now');
+        callback(null, session);
+        return;
+      }
+
       // Configure + refresh credentials, THEN call back
       configureAWSCredentials(idToken)
         .then(() => {
