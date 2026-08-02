@@ -185,6 +185,13 @@ if (isAuthenticated() && typeof AWS !== 'undefined') {
     console.log('[Auth] Found existing session — restoring credentials…');
     configureAWSCredentials(token).catch((err) => {
       console.error('[Auth] ❌ Auto-restore failed:', err);
+      // Auto-logout if token is expired or unauthorized
+      if (err.code === 'NotAuthorizedException' || (err.message && err.message.toLowerCase().includes('expired'))) {
+        console.warn('[Auth] Session expired or invalid, redirecting to login.');
+        localStorage.removeItem('aws_token');
+        localStorage.removeItem('aws_user');
+        window.location.href = 'login.html?expired=true';
+      }
     });
   }
 } else {

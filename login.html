@@ -44,6 +44,21 @@
   </div>
 
 <script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('expired') === 'true') {
+      const errBox = document.getElementById('auth-error');
+      if (errBox) {
+        errBox.textContent = 'Your session has expired. Please sign in again.';
+        errBox.style.display = 'block';
+        // Styled as a clean informative banner
+        errBox.style.color = '#38bdf8'; 
+        errBox.style.backgroundColor = 'rgba(56, 189, 248, 0.1)';
+        errBox.style.borderColor = 'rgba(56, 189, 248, 0.2)';
+      }
+    }
+  });
+
   function handleLogin(e) {
     e.preventDefault();
     const btn = document.getElementById('login-btn');
