@@ -1,11 +1,7 @@
-<<<<<<< HEAD
 // =========================================================
 // AWS Photos — Authentication (Cognito User Pool + Identity Pool)
 // Uses AWS SDK v2 — no Amplify
 // =========================================================
-
-=======
->>>>>>> f9728aa1ef1ed0d0b9afad77475388b94fcbfc8a
 const poolData = {
   UserPoolId: 'eu-north-1_twXlq6qhO',
   ClientId: '26o48t23ti3lga2gnmlq6nfehs'
@@ -16,7 +12,6 @@ if (typeof AmazonCognitoIdentity !== 'undefined') {
   userPool = new AmazonCognitoIdentity.CognitoUserPool(poolData);
 }
 
-<<<<<<< HEAD
 // ---------------------------------------------------------
 // Global AWS credential Promise
 // Any module can `await window.awsCredentialsReady` to
@@ -52,19 +47,12 @@ window.initializeAWS = initializeAWS;
 // ---------------------------------------------------------
 // Core auth functions
 // ---------------------------------------------------------
-
-=======
->>>>>>> f9728aa1ef1ed0d0b9afad77475388b94fcbfc8a
 function register(name, email, password, callback) {
   const attributeList = [
     new AmazonCognitoIdentity.CognitoUserAttribute({ Name: 'email', Value: email }),
     new AmazonCognitoIdentity.CognitoUserAttribute({ Name: 'name', Value: name })
   ];
-<<<<<<< HEAD
 
-=======
-  
->>>>>>> f9728aa1ef1ed0d0b9afad77475388b94fcbfc8a
   userPool.signUp(email, password, attributeList, null, (err, result) => {
     callback(err, result);
   });
@@ -82,7 +70,6 @@ function login(email, password, callback) {
     Username: email,
     Password: password
   });
-<<<<<<< HEAD
 
   const user = new AmazonCognitoIdentity.CognitoUser({ Username: email, Pool: userPool });
 
@@ -112,18 +99,6 @@ function login(email, password, callback) {
     },
     onFailure: (err) => {
       console.error('[Auth] ❌ Cognito login FAILED:', err);
-=======
-  
-  const user = new AmazonCognitoIdentity.CognitoUser({ Username: email, Pool: userPool });
-  user.authenticateUser(authDetails, {
-    onSuccess: (session) => {
-      // Save token for API calls
-      localStorage.setItem('aws_token', session.getIdToken().getJwtToken());
-      localStorage.setItem('aws_user', email);
-      callback(null, session);
-    },
-    onFailure: (err) => {
->>>>>>> f9728aa1ef1ed0d0b9afad77475388b94fcbfc8a
       callback(err, null);
     }
   });
@@ -136,7 +111,6 @@ function logout() {
   }
   localStorage.removeItem('aws_token');
   localStorage.removeItem('aws_user');
-<<<<<<< HEAD
 
   // Reset the credentials Promise so no stale awaits resolve
   window.awsCredentialsReady = new Promise((resolve, reject) => {
@@ -145,8 +119,6 @@ function logout() {
   });
 
   console.log('[Auth] User logged out — credentials invalidated');
-=======
->>>>>>> f9728aa1ef1ed0d0b9afad77475388b94fcbfc8a
   window.location.href = 'login.html';
 }
 
@@ -156,7 +128,6 @@ function isAuthenticated() {
   return !!localStorage.getItem('aws_token');
 }
 
-<<<<<<< HEAD
 // ---------------------------------------------------------
 // AWS credential configuration (Identity Pool)
 // Returns a Promise that resolves only AFTER
@@ -221,9 +192,6 @@ if (isAuthenticated() && typeof AWS !== 'undefined') {
 } else {
   console.log('[Auth] No existing session found (or AWS SDK not loaded)');
 }
-
-=======
->>>>>>> f9728aa1ef1ed0d0b9afad77475388b94fcbfc8a
 // Global hook to redirect unauthenticated users
 // document.addEventListener('DOMContentLoaded', () => {
 //   const isAuthPage = ['login.html', 'register.html', 'verify.html'].some(p => window.location.pathname.endsWith(p));
