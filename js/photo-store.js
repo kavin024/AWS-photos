@@ -25,7 +25,12 @@ const PhotoStore = (() => {
       throw new Error('[PhotoStore] AWS.config.credentials is null after initializeAWS().');
     }
 
-    return new AWS.S3({ params: { Bucket: S3_BUCKET } });
+    return new AWS.S3({
+      apiVersion: '2006-03-01',
+      region: 'eu-north-1',
+      signatureVersion: 'v4',
+      params: { Bucket: S3_BUCKET }
+    });
   }
 
   function getUserId() {

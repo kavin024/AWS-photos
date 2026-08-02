@@ -123,8 +123,6 @@ function logout() {
 }
 
 function isAuthenticated() {
-  const user = userPool ? userPool.getCurrentUser() : null;
-  if (!user) return false;
   return !!localStorage.getItem('aws_token');
 }
 
