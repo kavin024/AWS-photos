@@ -1,0 +1,218 @@
+// =========================================================
+// AWS Photos — PhotoStore (S3 Backend)
+// Every S3 operation awaits initializeAWS() to guarantee
+// valid Identity Pool credentials before touching S3.
+// =========================================================
+
+const PhotoStore = (() => {
+  const S3_BUCKET = 'kaveen_photos';
+  const STORAGE_LIMIT_BYTES = 100 * 1024 * 1024; // 100 MB free-plan cap
+
+  /**
+   * Ensures AWS credentials are ready, then returns an S3 client.
+   * This is the SINGLE gate through which every S3 operation passes.
+   */
+  async function getS3() {
+    // Wait for Identity Pool credentials to be fully refreshed
+    console.log('[PhotoStore] getS3() — waiting for AWS credentials…');
+    await window.initializeAWS();
+    console.log('[PhotoStore] getS3() — credentials confirmed ✅');
+
+    if (typeof AWS === 'undefined') {
+      throw new Error('[PhotoStore] AWS SDK not loaded.');
+    }
+    if (!AWS.config.credentials) {
+      throw new Error('[PhotoStore] AWS.config.credentials is null after initializeAWS().');
+    }
+
+    return new AWS.S3({
+      apiVersion: '2006-03-01',
+      region: 'eu-north-1',
+      signatureVersion: 'v4',
+      params: { Bucket: S3_BUCKET }
+    });
+  }
+
+  function getUserId() {
+    const user = localStorage.getItem('aws_user');
+    if (!user) throw new Error('[PhotoStore] No user logged in.');
+    return user; 
+  }
+  
+  function getPrefix() {
+    return `users/${getUserId()}/photos/`;
+  }
+
+  // -------------------------------------------------------
+  // LIST all photos for the current user
+  // -------------------------------------------------------
+  async function getAll() {
+    try {
+      const s3 = await getS3();
+      const prefix = getPrefix();
+
+      console.log('[PhotoStore] listObjectsV2 — Bucket:', S3_BUCKET, ' Prefix:', prefix);
+      const data = await s3.listObjectsV2({ Prefix: prefix }).promise();
+      console.log('[PhotoStore] listObjectsV2 ✅ — returned', data.Contents.length, 'objects');
+
+      const photos = data.Contents.map((obj) => {
+        const url = s3.getSignedUrl('getObject', {
+          Key: obj.Key,
+          Expires: 3600
+        });
+        
+        const name = obj.Key.replace(prefix, '').replace(/^\d+_/, '');
+        
+        return {
+          id: obj.Key,
+          name: name,
+          size: obj.Size,
+          dateUploaded: obj.LastModified.toISOString(),
+          url: url
+        };
+      });
+      
+      return photos;
+    } catch (err) {
+      console.error('[PhotoStore] getAll ERROR:', err);
+      return [];
+    }
+  }
+
+  // -------------------------------------------------------
+  // GET a single photo by its S3 key
+  // -------------------------------------------------------
+  async function getById(id) {
+    const all = await getAll();
+    return all.find(p => p.id === id) || null;
+  }
+
+  // -------------------------------------------------------
+  // UPLOAD a file to S3
+  // -------------------------------------------------------
+  async function add(file) {
+    try {
+      const s3 = await getS3();
+      const key = `${getPrefix()}${Date.now()}_${file.name}`;
+
+      console.log('[PhotoStore] putObject (upload) — Key:', key, ' ContentType:', file.type || 'image/jpeg', ' Size:', file.size, 'bytes');
+
+      await s3.putObject({
+        Key: key,
+        Body: file,
+        ContentType: file.type || 'image/jpeg'
+      }).promise();
+
+      console.log('[PhotoStore] putObject ✅ — upload complete for:', key);
+
+      const url = s3.getSignedUrl('getObject', { Key: key, Expires: 3600 });
+      
+      return {
+        id: key,
+        name: file.name,
+        size: file.size,
+        dateUploaded: new Date().toISOString(),
+        url: url
+      };
+    } catch (err) {
+      console.error('[PhotoStore] add (upload) ERROR:', err);
+      throw err;
+    }
+  }
+
+  // -------------------------------------------------------
+  // DELETE a single photo by its S3 key
+  // -------------------------------------------------------
+  async function remove(id) {
+    try {
+      const s3 = await getS3();
+
+      console.log('[PhotoStore] deleteObject — Key:', id);
+      await s3.deleteObject({ Key: id }).promise();
+      console.log('[PhotoStore] deleteObject ✅ — deleted:', id);
+
+      return true;
+    } catch (err) {
+      console.error('[PhotoStore] remove ERROR:', err);
+      return false;
+    }
+  }
+
+  // -------------------------------------------------------
+  // CLEAR all photos for the current user
+  // -------------------------------------------------------
+  async function clear() {
+    try {
+      const s3 = await getS3();
+      const prefix = getPrefix();
+
+      console.log('[PhotoStore] clear — listing objects for deletion, Prefix:', prefix);
+      const data = await s3.listObjectsV2({ Prefix: prefix }).promise();
+      
+      if (data.Contents.length === 0) {
+        console.log('[PhotoStore] clear — nothing to delete');
+        return true;
+      }
+      
+      const objectsToDelete = data.Contents.map(obj => ({ Key: obj.Key }));
+      console.log('[PhotoStore] deleteObjects — deleting', objectsToDelete.length, 'objects');
+
+      await s3.deleteObjects({
+        Delete: {
+          Objects: objectsToDelete,
+          Quiet: true
+        }
+      }).promise();
+
+      console.log('[PhotoStore] deleteObjects ✅ — all objects deleted');
+      return true;
+    } catch (err) {
+      console.error('[PhotoStore] clear ERROR:', err);
+      return false;
+    }
+  }
+
+  async function reset() {
+    return true; 
+  }
+
+  // -------------------------------------------------------
+  // STATS helpers
+  // -------------------------------------------------------
+  async function totalBytes() {
+    const photos = await getAll();
+    return photos.reduce((sum, p) => sum + (p.size || 0), 0);
+  }
+
+  async function getStats() {
+    const photos = await getAll();
+    const used = photos.reduce((sum, p) => sum + (p.size || 0), 0);
+    const remaining = Math.max(STORAGE_LIMIT_BYTES - used, 0);
+    const largest = photos.reduce(
+      (max, p) => (!max || p.size > max.size ? p : max),
+      null
+    );
+    return {
+      count: photos.length,
+      usedBytes: used,
+      remainingBytes: remaining,
+      limitBytes: STORAGE_LIMIT_BYTES,
+      usedPct: (used / STORAGE_LIMIT_BYTES) * 100,
+      largest,
+      averageBytes: photos.length ? used / photos.length : 0
+    };
+  }
+
+  return {
+
+    STORAGE_LIMIT_BYTES,
+    getAll,
+    getById,
+    add,
+    remove,
+    clear,
+    reset,
+    totalBytes,
+    getStats
+  };
+})();
