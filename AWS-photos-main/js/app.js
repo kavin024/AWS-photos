@@ -5,6 +5,18 @@
 
 document.addEventListener('DOMContentLoaded', async () => {
   highlightActiveNavItem();
+
+  // Phase 0: guarantee AWS Identity Pool credentials exist BEFORE any render.
+  // If this fails (Identity Pool misconfigured, expired token, etc.) we show a
+  // visible banner instead of a silently-empty gallery.
+  try {
+    if (typeof window.ensureCredentials === 'function') {
+      await window.ensureCredentials();
+    }
+  } catch (e) {
+    console.error('[App] ❌ ensureCredentials() failed — S3 features disabled:', e);
+    showAwsErrorBanner(e);
+  }
   
   // Need to wait slightly for AWS config if on slow connection?
   // auth.js is synchronous, but we can wrap render calls to avoid throwing errors if AWS isn't ready
@@ -19,6 +31,36 @@ document.addEventListener('DOMContentLoaded', async () => {
   initDropzone();
   initDangerZone();
 });
+
+/**
+ * Injects a visible, dismissible banner when AWS credentials/S3 are broken so
+ * the user isn't left staring at an empty gallery with no explanation.
+ */
+function showAwsErrorBanner(err) {
+  const code = err && err.code ? err.code : (err && err.message ? err.message : 'UnknownError');
+  const hint =
+    code === 'InvalidIdentityPoolConfigurationException' ||
+    code === 'ResourceNotFoundException' ||
+    code === 'ProviderNotEnabledException'
+      ? 'Your Cognito Identity Pool is not configured to trust this User Pool. Enable "Cognito" under Authentication providers in the Identity Pool console.'
+      : code === 'AccessDeniedException' || code === 'NotAuthorizedException'
+      ? 'Your IAM role is not granting S3 access to the kaveen_photos bucket. Check the role policy and bucket policy.'
+      : code === 'NotAuthorizedException'
+      ? 'Your session has expired. Sign in again.'
+      : code === 'ExpiredTokenException'
+      ? 'Your session has expired. Sign in again.'
+      : 'Fix the AWS Identity Pool / IAM / S3 CORS configuration, then refresh.';
+
+  const banner = document.createElement('div');
+  banner.style.cssText =
+    'position:fixed;top:0;left:0;right:0;z-index:9999;background:#7f1d1d;color:#fecaca;' +
+    'font:600 13px/1.5 Inter,sans-serif;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;';
+  banner.innerHTML =
+    `<span><b>AWS error:</b> ${escapeHTML(code)} — ${escapeHTML(hint)}</span>` +
+    `<button style="background:none;border:none;color:#fecaca;font-size:18px;cursor:pointer;padding:0 6px;" aria-label="Dismiss">&times;</button>`;
+  banner.querySelector('button').addEventListener('click', () => banner.remove());
+  document.body.prepend(banner);
+}
 
 /**
  * Marks the sidebar nav-item matching the current page as active.

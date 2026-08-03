@@ -45,6 +45,38 @@ function initializeAWS() {
 window.initializeAWS = initializeAWS;
 
 // ---------------------------------------------------------
+// Idempotent credential guard.
+// Self-heals the "AWS.config.credentials === null" problem:
+//  - if credentials already exist, resolves immediately;
+//  - otherwise reconfigures from the cached id token.
+// Descendants of every S3 operation should await this.
+// ---------------------------------------------------------
+function ensureCredentials() {
+  // Already fully configured with a resolved identityId.
+  if (
+    typeof AWS !== 'undefined' &&
+    AWS.config &&
+    AWS.config.credentials &&
+    AWS.config.credentials.identityId &&
+    AWS.config.credentials.accessKeyId
+  ) {
+    console.log('[Auth] ensureCredentials() — credentials already present:', AWS.config.credentials.identityId);
+    return Promise.resolve(AWS.config.credentials);
+  }
+
+  const token = localStorage.getItem('aws_token');
+  if (!token) {
+    const err = new Error('[Auth] ensureCredentials() — no stored id_token; not authenticated.');
+    console.error('[Auth]', err.message);
+    return Promise.reject(err);
+  }
+
+  console.log('[Auth] ensureCredentials() — restoring credentials from cached id_token…');
+  return configureAWSCredentials(token);
+}
+window.ensureCredentials = ensureCredentials;
+
+// ---------------------------------------------------------
 // Core auth functions
 // ---------------------------------------------------------
 function register(name, email, password, callback) {
@@ -191,7 +223,13 @@ if (isAuthenticated() && typeof AWS !== 'undefined') {
     console.log('[Auth] Found existing session — restoring credentials…');
     configureAWSCredentials(token).catch((err) => {
       console.error('[Auth] ❌ Auto-restore failed:', err);
-      // Auto-logout if token is expired or unauthorized
+      console.error(
+        '[Auth] 🔎 If this is IdentityPoolConfiguration/ProviderNotEnabled, the Identity Pool does not have',
+        'cognito-idp.eu-north-1.amazonaws.com/eu-north-1_twXlq6qhO enabled as an authentication provider',
+        'in the AWS console.\n',
+        err
+      );
+      // Auto-logout only for clearly-expired sessions.
       if (err.code === 'NotAuthorizedException' || (err.message && err.message.toLowerCase().includes('expired'))) {
         console.warn('[Auth] Session expired or invalid, redirecting to login.');
         localStorage.removeItem('aws_token');
@@ -203,6 +241,35 @@ if (isAuthenticated() && typeof AWS !== 'undefined') {
 } else {
   console.log('[Auth] No existing session found (or AWS SDK not loaded)');
 }
+
+// ---------------------------------------------------------
+// One-shot diagnostic for the browser console. Run:
+//   await window.runAWSDiagnose()
+// ---------------------------------------------------------
+window.runAWSDiagnose = async function () {
+  const out = {
+    awsSdk: typeof AWS !== 'undefined' ? AWS.VERSION : 'MISSING',
+    cognitoSdk: typeof AmazonCognitoIdentity !== 'undefined' ? 'loaded' : 'MISSING',
+    storedToken: localStorage.getItem('aws_token') ? 'present' : 'MISSING',
+    storedUser: localStorage.getItem('aws_user') || 'MISSING',
+    region: AWS.config ? AWS.config.region : 'not configured',
+    credentials: AWS.config ? (AWS.config.credentials ? 'SET' : 'NULL') : 'AWS not loaded'
+  };
+  console.table(out);
+  if (AWS.config && !AWS.config.credentials) {
+    console.warn('[Diagnose] AWS.config.credentials is NULL. Attempting ensureCredentials()…');
+    return window.ensureCredentials()
+      .then((c) => {
+        console.log('[Diagnose] ✅ Credentials resolved:', c.identityId, '| AKID', (c.accessKeyId || '').slice(0, 10) + '…');
+        return { ok: true, identityId: c.identityId };
+      })
+      .catch((e) => {
+        console.error('[Diagnose] ❌ ensureCredentials() failed:', e);
+        return { ok: false, error: e.code || e.message };
+      });
+  }
+  return Promise.resolve({ ok: true, identityId: AWS.config.credentials.identityId });
+};
 // Global hook to redirect unauthenticated users
 // document.addEventListener('DOMContentLoaded', () => {
 //   const isAuthPage = ['login.html', 'register.html', 'verify.html'].some(p => window.location.pathname.endsWith(p));
