@@ -20,26 +20,20 @@ const PhotoStore = (() => {
    * This is the SINGLE gate through which every S3 operation passes.
    */
   async function getS3() {
-<<<<<<< HEAD
-    // Wait for Identity Pool credentials to be fully refreshed.
-    // Prefer the self-healing ensureCredentials() when available,
-    // falling back to initializeAWS() for older call sites.
-    console.log('[PhotoStore] getS3() — waiting for AWS credentials…');
-    if (typeof window.ensureCredentials === 'function') {
-      await window.ensureCredentials();
-    } else {
-      await window.initializeAWS();
-    }
-=======
     if (typeof AWS === 'undefined') {
       throw new Error('[PhotoStore] AWS SDK not loaded on this page.');
     }
 
     // Wait for Identity Pool credentials to be fully refreshed.
-    // Guard with a timeout so a dead credential Promise can never hang the UI.
+    // Prefer the self-healing ensureCredentials() when available; otherwise
+    // race initializeAWS() against a timeout so a dead Promise can't hang the UI.
     console.log('[PhotoStore] getS3() — waiting for AWS credentials…');
+    const credentialsReady = (typeof window.ensureCredentials === 'function')
+      ? window.ensureCredentials()
+      : window.initializeAWS();
+
     await Promise.race([
-      window.initializeAWS(),
+      credentialsReady,
       new Promise((_, reject) =>
         setTimeout(() => reject(new Error(
           'Timed out waiting for AWS credentials. ' +
@@ -47,20 +41,14 @@ const PhotoStore = (() => {
         )), 15000)
       )
     ]);
->>>>>>> 69abb58 (Update authentication, style, and photo storage features)
     console.log('[PhotoStore] getS3() — credentials confirmed ✅');
 
     const creds = AWS.config.credentials;
     if (!creds) {
-      throw new Error('[PhotoStore] AWS.config.credentials is null after initializeAWS(). Run getAWSStatus() in the console.');
+      throw new Error('[PhotoStore] AWS.config.credentials is null after credential setup. Run getAWSStatus() in the console.');
     }
-<<<<<<< HEAD
-    if (!AWS.config || !AWS.config.credentials) {
-      throw new Error('[PhotoStore] AWS.config.credentials is null after ensureCredentials().');
-=======
     if (!creds.accessKeyId || !creds.identityId) {
       throw new Error('[PhotoStore] AWS credentials exist but are missing accessKeyId/identityId. Run getAWSStatus() in the console.');
->>>>>>> 69abb58 (Update authentication, style, and photo storage features)
     }
 
     setLastError(null);
@@ -264,10 +252,6 @@ const PhotoStore = (() => {
   }
 
   return {
-<<<<<<< HEAD
-
-=======
->>>>>>> 69abb58 (Update authentication, style, and photo storage features)
     S3_BUCKET,
     STORAGE_LIMIT_BYTES,
     getLastError: () => lastError,
