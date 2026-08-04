@@ -21,6 +21,10 @@ if (typeof AmazonCognitoIdentity !== 'undefined') {
 let _resolveCredentials;
 let _rejectCredentials;
 
+// Last Identity-Pool credential error (if any). Cleared on success.
+// app.js renders a banner from this so S3 failures are visible.
+window.awsCredentialError = null;
+
 /**
  * Global Promise that resolves when AWS Identity Pool
  * credentials have been fully initialized and refreshed.
@@ -197,6 +201,7 @@ function configureAWSCredentials(idToken) {
     AWS.config.credentials.refresh((err) => {
       if (err) {
         console.error('[Auth] ❌ credentials.refresh() FAILED:', err);
+        window.awsCredentialError = err;
         _rejectCredentials(err);
         reject(err);
       } else {
@@ -204,12 +209,49 @@ function configureAWSCredentials(idToken) {
         console.log('[Auth]   Identity ID:', AWS.config.credentials.identityId);
         console.log('[Auth]   Access Key (first 10):', (AWS.config.credentials.accessKeyId || '').substring(0, 10) + '…');
         console.log('[Auth]   Credentials expire at:', AWS.config.credentials.expireTime);
+        window.awsCredentialError = null;
         _resolveCredentials();
         resolve();
       }
     });
   });
 }
+
+// ---------------------------------------------------------
+// Debug helper — run getAWSStatus() in the browser console
+// to verify the full Cognito → Identity Pool → S3 chain.
+// ---------------------------------------------------------
+window.getAWSStatus = function () {
+  const status = {
+    timestamp: new Date().toISOString(),
+    awsSdkLoaded: typeof AWS !== 'undefined',
+    cognitoSdkLoaded: typeof AmazonCognitoIdentity !== 'undefined',
+    loggedIn: !!localStorage.getItem('aws_token'),
+    user: localStorage.getItem('aws_user') || null,
+    region: typeof AWS !== 'undefined' ? AWS.config.region : null,
+    credentials: null,
+    credentialError: window.awsCredentialError
+      ? { code: window.awsCredentialError.code, message: window.awsCredentialError.message }
+      : null,
+    bucket: typeof PhotoStore !== 'undefined' ? PhotoStore.S3_BUCKET : null,
+    lastPhotoStoreError: typeof PhotoStore !== 'undefined' ? PhotoStore.getLastError() : null
+  };
+
+  if (typeof AWS !== 'undefined' && AWS.config.credentials) {
+    const c = AWS.config.credentials;
+    status.credentials = {
+      type: c.constructor.name,
+      identityId: c.identityId || null,
+      hasAccessKeyId: !!c.accessKeyId,
+      accessKeyPrefix: c.accessKeyId ? c.accessKeyId.substring(0, 4) + '…' : null,
+      expiresAt: c.expireTime ? c.expireTime.toISOString() : null
+    };
+  }
+
+  console.table(status);
+  console.log('[getAWSStatus] Raw object:', status);
+  return status;
+};
 
 // ---------------------------------------------------------
 // Auto-restore credentials on page load (non-login pages)
@@ -235,6 +277,14 @@ if (isAuthenticated() && typeof AWS !== 'undefined') {
         localStorage.removeItem('aws_token');
         localStorage.removeItem('aws_user');
         window.location.href = 'login.html?expired=true';
+      } else if (err.code === 'ResourceNotFoundException') {
+        console.error('[Auth] ❌ Identity Pool not found. Check the IdentityPoolId is correct for eu-north-1.');
+      } else if (err.code === 'InvalidIdentityPoolConfigurationException' || err.code === 'InvalidParameterException') {
+        console.error('[Auth] ❌ Identity Pool misconfigured. In the Cognito console, open the Identity Pool and add your User Pool (eu-north-1_twXlq6qhO + client 26o48t23ti3lga2gnmlq6nfehs) as an authentication provider, and attach a role with an Identity-Pool trust relationship.');
+      } else if (err.code === 'NotAuthorizedException') {
+        console.error('[Auth] ❌ Credentials rejected. Verify the Identity Pool auth role trust relationship grants sts:AssumeRoleWithWebIdentity for cognito-identity.amazonaws.com.');
+      } else if (err.code === 'NetworkError' || (err.message && err.message.includes('CORS'))) {
+        console.error('[Auth] ❌ CORS/network issue reaching AWS. Ensure the S3 bucket has CORS enabled for your GitHub Pages origin.');
       }
     });
   }
