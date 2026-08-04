@@ -5,20 +5,126 @@
 
 document.addEventListener('DOMContentLoaded', async () => {
   highlightActiveNavItem();
+
+  // Phase 0: guarantee AWS Identity Pool credentials exist BEFORE any render.
+  // If this fails (Identity Pool misconfigured, expired token, etc.) we show a
+  // visible banner instead of a silently-empty gallery.
+  try {
+    if (typeof window.ensureCredentials === 'function') {
+      await window.ensureCredentials();
+    }
+  } catch (e) {
+    console.error('[App] ❌ ensureCredentials() failed — S3 features disabled:', e);
+    showAwsErrorBanner(e);
+  }
   
   // Need to wait slightly for AWS config if on slow connection?
   // auth.js is synchronous, but we can wrap render calls to avoid throwing errors if AWS isn't ready
+  let initError = null;
   try {
     await renderBoundStats();
     await renderGallery();
     await renderUploadList();
   } catch(e) {
     console.log("App initialization deferred, might not be logged in:", e);
+    initError = e;
   }
-  
+
+  renderErrorBanner(initError);
   initDropzone();
   initDangerZone();
 });
+
+// =========================================================
+// Error banner — surfaces AWS credential / S3 problems
+// directly on the page instead of only in the console.
+// =========================================================
+function renderErrorBanner(initError) {
+  let err = initError || (typeof PhotoStore !== 'undefined' ? PhotoStore.getLastError() : null)
+         || window.awsCredentialError;
+  if (!err) return;
+
+  const msg = humanizeError(err);
+  const banner = document.createElement('div');
+  banner.className = 'app-banner';
+  banner.innerHTML = `
+    <div class="app-banner-icon">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+    </div>
+    <div class="app-banner-body">
+      <strong>AWS connection problem</strong>
+      <span>${escapeHTML(msg)}</span>
+    </div>
+    <button class="app-banner-close" title="Dismiss" aria-label="Dismiss">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+    </button>`;
+
+  banner.querySelector('.app-banner-close').addEventListener('click', () => banner.remove());
+  document.querySelector('main')?.prepend(banner);
+}
+
+function humanizeError(err) {
+  const code = err && err.code;
+  const message = (err && err.message) || String(err);
+  if (code === 'NoSuchBucket') {
+    return `S3 bucket "${(typeof PhotoStore !== 'undefined' ? PhotoStore.S3_BUCKET : '?')}" was not found. Check the bucket name in AWS console.`;
+  }
+  if (code === 'NoSuchKey') {
+    return 'A photo on S3 could not be found. It may have been deleted.';
+  }
+  if (code === 'AccessDenied' || code === 'Forbidden') {
+    return 'Access denied. Verify the Identity Pool role has s3:ListBucket/GetObject/PutObject/DeleteObject on the bucket.';
+  }
+  if (code === 'ResourceNotFoundException') {
+    return 'Identity Pool not found. Check the IdentityPoolId in js/auth.js.';
+  }
+  if (code === 'InvalidIdentityPoolConfigurationException' || code === 'InvalidParameterException') {
+    return 'Identity Pool is not linked to the User Pool. In Cognito Identity Pools, add your User Pool as an authentication provider.';
+  }
+  if (code === 'NotAuthorizedException') {
+    return 'Credentials rejected. Check the Identity Pool role trust relationship (sts:AssumeRoleWithWebIdentity).';
+  }
+  if (message.toLowerCase().includes('cors')) {
+    return 'CORS blocked by AWS. Add a CORS policy on the S3 bucket allowing your GitHub Pages origin (GET/PUT/DELETE/HEAD).';
+  }
+  if (message.includes('Timed out')) {
+    return 'Timed out waiting for AWS credentials. Open the browser console and run getAWSStatus().';
+  }
+  if (message.includes('credentials is null') || message.includes('missing accessKeyId')) {
+    return 'AWS credentials did not load. Run getAWSStatus() in the console for diagnostics.';
+  }
+  return (message || 'Unknown AWS error') + (code ? ` (${code})` : '');
+}
+
+/**
+ * Injects a visible, dismissible banner when AWS credentials/S3 are broken so
+ * the user isn't left staring at an empty gallery with no explanation.
+ */
+function showAwsErrorBanner(err) {
+  const code = err && err.code ? err.code : (err && err.message ? err.message : 'UnknownError');
+  const hint =
+    code === 'InvalidIdentityPoolConfigurationException' ||
+    code === 'ResourceNotFoundException' ||
+    code === 'ProviderNotEnabledException'
+      ? 'Your Cognito Identity Pool is not configured to trust this User Pool. Enable "Cognito" under Authentication providers in the Identity Pool console.'
+      : code === 'AccessDeniedException' || code === 'NotAuthorizedException'
+      ? 'Your IAM role is not granting S3 access to the kaveen_photos bucket. Check the role policy and bucket policy.'
+      : code === 'NotAuthorizedException'
+      ? 'Your session has expired. Sign in again.'
+      : code === 'ExpiredTokenException'
+      ? 'Your session has expired. Sign in again.'
+      : 'Fix the AWS Identity Pool / IAM / S3 CORS configuration, then refresh.';
+
+  const banner = document.createElement('div');
+  banner.style.cssText =
+    'position:fixed;top:0;left:0;right:0;z-index:9999;background:#7f1d1d;color:#fecaca;' +
+    'font:600 13px/1.5 Inter,sans-serif;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;';
+  banner.innerHTML =
+    `<span><b>AWS error:</b> ${escapeHTML(code)} — ${escapeHTML(hint)}</span>` +
+    `<button style="background:none;border:none;color:#fecaca;font-size:18px;cursor:pointer;padding:0 6px;" aria-label="Dismiss">&times;</button>`;
+  banner.querySelector('button').addEventListener('click', () => banner.remove());
+  document.body.prepend(banner);
+}
 
 /**
  * Marks the sidebar nav-item matching the current page as active.
@@ -179,7 +285,7 @@ function escapeHTML(str) {
 
 // =========================================================
 // Upload page: click-to-browse + drag & drop on the dropzone,
-// persisted into PhotoStore as the "fake database".
+// uploaded straight into S3 via PhotoStore.
 // =========================================================
 function initDropzone() {
   const dropzone = document.querySelector('.dropzone');
@@ -262,7 +368,7 @@ function initDangerZone() {
 
   deleteBtn.addEventListener('click', async () => {
     const confirmed = confirm(
-      'Delete your account? This clears every photo from local storage and cannot be undone.'
+      'Delete your account? This clears every photo from S3 and cannot be undone.'
     );
     if (!confirmed) return;
     

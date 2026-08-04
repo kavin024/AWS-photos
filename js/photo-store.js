@@ -5,26 +5,65 @@
 // =========================================================
 
 const PhotoStore = (() => {
-  const S3_BUCKET = 'kaveen_photos';
+  const S3_BUCKET = 'kavin-photos';
   const STORAGE_LIMIT_BYTES = 100 * 1024 * 1024; // 100 MB free-plan cap
+
+  // Last S3/AWS error (if any). Cleared after every successful operation.
+  // app.js renders a visible banner from this.
+  let lastError = null;
+  function setLastError(err) {
+    lastError = err || null;
+  }
 
   /**
    * Ensures AWS credentials are ready, then returns an S3 client.
    * This is the SINGLE gate through which every S3 operation passes.
    */
   async function getS3() {
-    // Wait for Identity Pool credentials to be fully refreshed
+<<<<<<< HEAD
+    // Wait for Identity Pool credentials to be fully refreshed.
+    // Prefer the self-healing ensureCredentials() when available,
+    // falling back to initializeAWS() for older call sites.
     console.log('[PhotoStore] getS3() — waiting for AWS credentials…');
-    await window.initializeAWS();
+    if (typeof window.ensureCredentials === 'function') {
+      await window.ensureCredentials();
+    } else {
+      await window.initializeAWS();
+    }
+=======
+    if (typeof AWS === 'undefined') {
+      throw new Error('[PhotoStore] AWS SDK not loaded on this page.');
+    }
+
+    // Wait for Identity Pool credentials to be fully refreshed.
+    // Guard with a timeout so a dead credential Promise can never hang the UI.
+    console.log('[PhotoStore] getS3() — waiting for AWS credentials…');
+    await Promise.race([
+      window.initializeAWS(),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error(
+          'Timed out waiting for AWS credentials. ' +
+          'Open the browser console and run getAWSStatus() for diagnostics.'
+        )), 15000)
+      )
+    ]);
+>>>>>>> 69abb58 (Update authentication, style, and photo storage features)
     console.log('[PhotoStore] getS3() — credentials confirmed ✅');
 
-    if (typeof AWS === 'undefined') {
-      throw new Error('[PhotoStore] AWS SDK not loaded.');
+    const creds = AWS.config.credentials;
+    if (!creds) {
+      throw new Error('[PhotoStore] AWS.config.credentials is null after initializeAWS(). Run getAWSStatus() in the console.');
     }
-    if (!AWS.config.credentials) {
-      throw new Error('[PhotoStore] AWS.config.credentials is null after initializeAWS().');
+<<<<<<< HEAD
+    if (!AWS.config || !AWS.config.credentials) {
+      throw new Error('[PhotoStore] AWS.config.credentials is null after ensureCredentials().');
+=======
+    if (!creds.accessKeyId || !creds.identityId) {
+      throw new Error('[PhotoStore] AWS credentials exist but are missing accessKeyId/identityId. Run getAWSStatus() in the console.');
+>>>>>>> 69abb58 (Update authentication, style, and photo storage features)
     }
 
+    setLastError(null);
     return new AWS.S3({
       apiVersion: '2006-03-01',
       region: 'eu-north-1',
@@ -33,14 +72,29 @@ const PhotoStore = (() => {
     });
   }
 
+  /**
+   * Stable per-user folder key.
+   * Prefers the Cognito Identity Pool identityId (guaranteed unique per user)
+   * and falls back to a sanitised email address.
+   */
   function getUserId() {
+    if (typeof AWS !== 'undefined' && AWS.config && AWS.config.credentials && AWS.config.credentials.identityId) {
+      return AWS.config.credentials.identityId;
+    }
     const user = localStorage.getItem('aws_user');
     if (!user) throw new Error('[PhotoStore] No user logged in.');
-    return user; 
+    return user;
+  }
+
+  function sanitizeKeyPart(value) {
+    return String(value)
+      .replace(/[^a-zA-Z0-9._@-]/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 200);
   }
   
   function getPrefix() {
-    return `users/${getUserId()}/photos/`;
+    return `users/${sanitizeKeyPart(getUserId())}/photos/`;
   }
 
   // -------------------------------------------------------
@@ -53,9 +107,10 @@ const PhotoStore = (() => {
 
       console.log('[PhotoStore] listObjectsV2 — Bucket:', S3_BUCKET, ' Prefix:', prefix);
       const data = await s3.listObjectsV2({ Prefix: prefix }).promise();
-      console.log('[PhotoStore] listObjectsV2 ✅ — returned', data.Contents.length, 'objects');
+      const contents = data.Contents || [];
+      console.log('[PhotoStore] listObjectsV2 ✅ — returned', contents.length, 'objects');
 
-      const photos = data.Contents.map((obj) => {
+      const photos = contents.map((obj) => {
         const url = s3.getSignedUrl('getObject', {
           Key: obj.Key,
           Expires: 3600
@@ -75,6 +130,7 @@ const PhotoStore = (() => {
       return photos;
     } catch (err) {
       console.error('[PhotoStore] getAll ERROR:', err);
+      setLastError(err);
       return [];
     }
   }
@@ -116,6 +172,7 @@ const PhotoStore = (() => {
       };
     } catch (err) {
       console.error('[PhotoStore] add (upload) ERROR:', err);
+      setLastError(err);
       throw err;
     }
   }
@@ -134,6 +191,7 @@ const PhotoStore = (() => {
       return true;
     } catch (err) {
       console.error('[PhotoStore] remove ERROR:', err);
+      setLastError(err);
       return false;
     }
   }
@@ -148,13 +206,14 @@ const PhotoStore = (() => {
 
       console.log('[PhotoStore] clear — listing objects for deletion, Prefix:', prefix);
       const data = await s3.listObjectsV2({ Prefix: prefix }).promise();
+      const contents = data.Contents || [];
       
-      if (data.Contents.length === 0) {
+      if (contents.length === 0) {
         console.log('[PhotoStore] clear — nothing to delete');
         return true;
       }
       
-      const objectsToDelete = data.Contents.map(obj => ({ Key: obj.Key }));
+      const objectsToDelete = contents.map(obj => ({ Key: obj.Key }));
       console.log('[PhotoStore] deleteObjects — deleting', objectsToDelete.length, 'objects');
 
       await s3.deleteObjects({
@@ -168,6 +227,7 @@ const PhotoStore = (() => {
       return true;
     } catch (err) {
       console.error('[PhotoStore] clear ERROR:', err);
+      setLastError(err);
       return false;
     }
   }
@@ -204,8 +264,13 @@ const PhotoStore = (() => {
   }
 
   return {
+<<<<<<< HEAD
 
+=======
+>>>>>>> 69abb58 (Update authentication, style, and photo storage features)
+    S3_BUCKET,
     STORAGE_LIMIT_BYTES,
+    getLastError: () => lastError,
     getAll,
     getById,
     add,
@@ -213,6 +278,23 @@ const PhotoStore = (() => {
     clear,
     reset,
     totalBytes,
-    getStats
+    getStats,
+    /**
+     * Direct diagnostic: confirms S3 + Identity Pool are reachable.
+     *   await PhotoStore.diagnose()
+     */
+    diagnose: async function () {
+      const result = { bucket: S3_BUCKET, user: null, listOk: false };
+      try {
+        const s3 = await getS3();
+        result.user = getUserId();
+        await s3.listObjectsV2({ Prefix: getPrefix(), MaxKeys: 1 }).promise();
+        result.listObjects = true;
+      } catch (e) {
+        result.error = e.code || e.message;
+        console.error('[PhotoStore] diagnose() failed:', e);
+      }
+      return result;
+    }
   };
 })();

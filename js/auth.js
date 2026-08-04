@@ -21,6 +21,10 @@ if (typeof AmazonCognitoIdentity !== 'undefined') {
 let _resolveCredentials;
 let _rejectCredentials;
 
+// Last Identity-Pool credential error (if any). Cleared on success.
+// app.js renders a banner from this so S3 failures are visible.
+window.awsCredentialError = null;
+
 /**
  * Global Promise that resolves when AWS Identity Pool
  * credentials have been fully initialized and refreshed.
@@ -43,6 +47,38 @@ function initializeAWS() {
 
 // Expose globally so photo-store.js and app.js can call it
 window.initializeAWS = initializeAWS;
+
+// ---------------------------------------------------------
+// Idempotent credential guard.
+// Self-heals the "AWS.config.credentials === null" problem:
+//  - if credentials already exist, resolves immediately;
+//  - otherwise reconfigures from the cached id token.
+// Descendants of every S3 operation should await this.
+// ---------------------------------------------------------
+function ensureCredentials() {
+  // Already fully configured with a resolved identityId.
+  if (
+    typeof AWS !== 'undefined' &&
+    AWS.config &&
+    AWS.config.credentials &&
+    AWS.config.credentials.identityId &&
+    AWS.config.credentials.accessKeyId
+  ) {
+    console.log('[Auth] ensureCredentials() — credentials already present:', AWS.config.credentials.identityId);
+    return Promise.resolve(AWS.config.credentials);
+  }
+
+  const token = localStorage.getItem('aws_token');
+  if (!token) {
+    const err = new Error('[Auth] ensureCredentials() — no stored id_token; not authenticated.');
+    console.error('[Auth]', err.message);
+    return Promise.reject(err);
+  }
+
+  console.log('[Auth] ensureCredentials() — restoring credentials from cached id_token…');
+  return configureAWSCredentials(token);
+}
+window.ensureCredentials = ensureCredentials;
 
 // ---------------------------------------------------------
 // Core auth functions
@@ -165,6 +201,7 @@ function configureAWSCredentials(idToken) {
     AWS.config.credentials.refresh((err) => {
       if (err) {
         console.error('[Auth] ❌ credentials.refresh() FAILED:', err);
+        window.awsCredentialError = err;
         _rejectCredentials(err);
         reject(err);
       } else {
@@ -172,12 +209,49 @@ function configureAWSCredentials(idToken) {
         console.log('[Auth]   Identity ID:', AWS.config.credentials.identityId);
         console.log('[Auth]   Access Key (first 10):', (AWS.config.credentials.accessKeyId || '').substring(0, 10) + '…');
         console.log('[Auth]   Credentials expire at:', AWS.config.credentials.expireTime);
+        window.awsCredentialError = null;
         _resolveCredentials();
         resolve();
       }
     });
   });
 }
+
+// ---------------------------------------------------------
+// Debug helper — run getAWSStatus() in the browser console
+// to verify the full Cognito → Identity Pool → S3 chain.
+// ---------------------------------------------------------
+window.getAWSStatus = function () {
+  const status = {
+    timestamp: new Date().toISOString(),
+    awsSdkLoaded: typeof AWS !== 'undefined',
+    cognitoSdkLoaded: typeof AmazonCognitoIdentity !== 'undefined',
+    loggedIn: !!localStorage.getItem('aws_token'),
+    user: localStorage.getItem('aws_user') || null,
+    region: typeof AWS !== 'undefined' ? AWS.config.region : null,
+    credentials: null,
+    credentialError: window.awsCredentialError
+      ? { code: window.awsCredentialError.code, message: window.awsCredentialError.message }
+      : null,
+    bucket: typeof PhotoStore !== 'undefined' ? PhotoStore.S3_BUCKET : null,
+    lastPhotoStoreError: typeof PhotoStore !== 'undefined' ? PhotoStore.getLastError() : null
+  };
+
+  if (typeof AWS !== 'undefined' && AWS.config.credentials) {
+    const c = AWS.config.credentials;
+    status.credentials = {
+      type: c.constructor.name,
+      identityId: c.identityId || null,
+      hasAccessKeyId: !!c.accessKeyId,
+      accessKeyPrefix: c.accessKeyId ? c.accessKeyId.substring(0, 4) + '…' : null,
+      expiresAt: c.expireTime ? c.expireTime.toISOString() : null
+    };
+  }
+
+  console.table(status);
+  console.log('[getAWSStatus] Raw object:', status);
+  return status;
+};
 
 // ---------------------------------------------------------
 // Auto-restore credentials on page load (non-login pages)
@@ -191,18 +265,61 @@ if (isAuthenticated() && typeof AWS !== 'undefined') {
     console.log('[Auth] Found existing session — restoring credentials…');
     configureAWSCredentials(token).catch((err) => {
       console.error('[Auth] ❌ Auto-restore failed:', err);
-      // Auto-logout if token is expired or unauthorized
+      console.error(
+        '[Auth] 🔎 If this is IdentityPoolConfiguration/ProviderNotEnabled, the Identity Pool does not have',
+        'cognito-idp.eu-north-1.amazonaws.com/eu-north-1_twXlq6qhO enabled as an authentication provider',
+        'in the AWS console.\n',
+        err
+      );
+      // Auto-logout only for clearly-expired sessions.
       if (err.code === 'NotAuthorizedException' || (err.message && err.message.toLowerCase().includes('expired'))) {
         console.warn('[Auth] Session expired or invalid, redirecting to login.');
         localStorage.removeItem('aws_token');
         localStorage.removeItem('aws_user');
         window.location.href = 'login.html?expired=true';
+      } else if (err.code === 'ResourceNotFoundException') {
+        console.error('[Auth] ❌ Identity Pool not found. Check the IdentityPoolId is correct for eu-north-1.');
+      } else if (err.code === 'InvalidIdentityPoolConfigurationException' || err.code === 'InvalidParameterException') {
+        console.error('[Auth] ❌ Identity Pool misconfigured. In the Cognito console, open the Identity Pool and add your User Pool (eu-north-1_twXlq6qhO + client 26o48t23ti3lga2gnmlq6nfehs) as an authentication provider, and attach a role with an Identity-Pool trust relationship.');
+      } else if (err.code === 'NotAuthorizedException') {
+        console.error('[Auth] ❌ Credentials rejected. Verify the Identity Pool auth role trust relationship grants sts:AssumeRoleWithWebIdentity for cognito-identity.amazonaws.com.');
+      } else if (err.code === 'NetworkError' || (err.message && err.message.includes('CORS'))) {
+        console.error('[Auth] ❌ CORS/network issue reaching AWS. Ensure the S3 bucket has CORS enabled for your GitHub Pages origin.');
       }
     });
   }
 } else {
   console.log('[Auth] No existing session found (or AWS SDK not loaded)');
 }
+
+// ---------------------------------------------------------
+// One-shot diagnostic for the browser console. Run:
+//   await window.runAWSDiagnose()
+// ---------------------------------------------------------
+window.runAWSDiagnose = async function () {
+  const out = {
+    awsSdk: typeof AWS !== 'undefined' ? AWS.VERSION : 'MISSING',
+    cognitoSdk: typeof AmazonCognitoIdentity !== 'undefined' ? 'loaded' : 'MISSING',
+    storedToken: localStorage.getItem('aws_token') ? 'present' : 'MISSING',
+    storedUser: localStorage.getItem('aws_user') || 'MISSING',
+    region: AWS.config ? AWS.config.region : 'not configured',
+    credentials: AWS.config ? (AWS.config.credentials ? 'SET' : 'NULL') : 'AWS not loaded'
+  };
+  console.table(out);
+  if (AWS.config && !AWS.config.credentials) {
+    console.warn('[Diagnose] AWS.config.credentials is NULL. Attempting ensureCredentials()…');
+    return window.ensureCredentials()
+      .then((c) => {
+        console.log('[Diagnose] ✅ Credentials resolved:', c.identityId, '| AKID', (c.accessKeyId || '').slice(0, 10) + '…');
+        return { ok: true, identityId: c.identityId };
+      })
+      .catch((e) => {
+        console.error('[Diagnose] ❌ ensureCredentials() failed:', e);
+        return { ok: false, error: e.code || e.message };
+      });
+  }
+  return Promise.resolve({ ok: true, identityId: AWS.config.credentials.identityId });
+};
 // Global hook to redirect unauthenticated users
 // document.addEventListener('DOMContentLoaded', () => {
 //   const isAuthPage = ['login.html', 'register.html', 'verify.html'].some(p => window.location.pathname.endsWith(p));
