@@ -34,7 +34,107 @@ document.addEventListener('DOMContentLoaded', async () => {
   initDownloadButtons();
   initDropzone();
   initDangerZone();
+  initProfilePage();
 });
+
+// =========================================================
+// Profile page — reflects the logged-in user and lets them
+// edit their display name (persisted to Cognito).
+// =========================================================
+function deriveNameFromEmail(email) {
+  if (!email) return '';
+  const part = String(email).split('@')[0] || '';
+  return part.replace(/[._-]+/g, ' ').split(' ')
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+async function initProfilePage() {
+  const nameInput = document.getElementById('profile-name-input');
+  if (!nameInput) return; // not the profile page
+
+  const emailInput = document.getElementById('profile-email-input');
+  const displayNameEl = document.getElementById('profile-display-name');
+  const displayEmailEl = document.getElementById('profile-display-email');
+  const avatar = document.querySelector('.profile-avatar');
+  const saveBtn = document.getElementById('save-name-btn');
+  const cancelBtn = document.getElementById('cancel-name-btn');
+  const editBtn = document.getElementById('edit-name-btn');
+
+  let email = localStorage.getItem('aws_user') || '';
+  let displayName = localStorage.getItem('aws_user_name') || '';
+
+  // Prefer fresh Cognito attributes when the SDK is available.
+  if (typeof getUserProfile === 'function') {
+    try {
+      const profile = await getUserProfile();
+      if (profile.name) displayName = profile.name;
+      if (profile.email) email = profile.email;
+    } catch (e) {
+      console.warn('[App] getUserProfile() failed — using cached user:', e);
+    }
+  }
+
+  displayName = displayName || deriveNameFromEmail(email) || 'User';
+  const initial = displayName.trim().charAt(0).toUpperCase() || 'U';
+
+  displayNameEl.textContent = displayName;
+  displayEmailEl.textContent = email;
+  if (avatar) avatar.textContent = initial;
+  if (nameInput) nameInput.value = displayName;
+  if (emailInput) emailInput.value = email;
+
+  // Topbar avatar (present on every page) reflects the user.
+  const topAvatar = document.querySelector('.topbar .avatar');
+  if (topAvatar) topAvatar.textContent = initial;
+
+  function applyName(value) {
+    if (displayNameEl) displayNameEl.textContent = value;
+    if (avatar) avatar.textContent = value.trim().charAt(0).toUpperCase() || 'U';
+  }
+
+  if (editBtn) {
+    editBtn.addEventListener('click', () => {
+      nameInput.focus();
+      nameInput.select();
+      document.querySelector('.profile-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  if (cancelBtn) {
+    cancelBtn.addEventListener('click', () => {
+      nameInput.value = displayName;
+    });
+  }
+
+  if (saveBtn) {
+    saveBtn.addEventListener('click', async () => {
+      const newName = nameInput.value.trim();
+      if (!newName) {
+        alert('Name cannot be empty.');
+        return;
+      }
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving...';
+      try {
+        if (typeof updateUserName === 'function') {
+          await updateUserName(newName);
+        } else {
+          localStorage.setItem('aws_user_name', newName);
+        }
+        displayName = newName;
+        applyName(newName);
+        saveBtn.textContent = 'Saved ✓';
+        setTimeout(() => { saveBtn.textContent = 'Save changes'; saveBtn.disabled = false; }, 1500);
+      } catch (err) {
+        console.error('[App] Failed to update name:', err);
+        alert('Failed to update name:\n' + (err.message || err));
+        saveBtn.textContent = 'Save changes';
+        saveBtn.disabled = false;
+      }
+    });
+  }
+}
 
 // =========================================================
 // Download — a signed S3 URL with Content-Disposition:

@@ -84,6 +84,7 @@ window.ensureCredentials = ensureCredentials;
 // Core auth functions
 // ---------------------------------------------------------
 function register(name, email, password, callback) {
+  localStorage.setItem('aws_user_name', name);
   const attributeList = [
     new AmazonCognitoIdentity.CognitoUserAttribute({ Name: 'email', Value: email }),
     new AmazonCognitoIdentity.CognitoUserAttribute({ Name: 'name', Value: name })
@@ -166,6 +167,92 @@ function logout() {
 
 function isAuthenticated() {
   return !!localStorage.getItem('aws_token');
+}
+
+// ---------------------------------------------------------
+// Profile helpers — read / edit Cognito user attributes.
+// Used by the Profile page (profile.html) to show the real
+// logged-in user's name + email and to let them rename.
+// ---------------------------------------------------------
+
+/** Returns the CognitoUser for the logged-in user (or null). */
+function getCognitoUser() {
+  if (typeof AmazonCognitoIdentity === 'undefined' || !userPool) return null;
+  const current = userPool.getCurrentUser();
+  if (current) return current;
+  const email = localStorage.getItem('aws_user');
+  if (email) {
+    return new AmazonCognitoIdentity.CognitoUser({ Username: email, Pool: userPool });
+  }
+  return null;
+}
+
+/**
+ * Fetches the logged-in user's Cognito attributes (name + email).
+ * Falls back to localStorage if the Cognito SDK/session is unavailable.
+ */
+function getUserProfile(callback) {
+  const user = getCognitoUser();
+
+  if (!user) {
+    callback(null, {
+      name: localStorage.getItem('aws_user_name') || '',
+      email: localStorage.getItem('aws_user') || ''
+    });
+    return;
+  }
+
+  user.getSession((sessionErr) => {
+    if (sessionErr) {
+      console.error('[Auth] getUserProfile() — no valid session:', sessionErr);
+      callback(null, {
+        name: localStorage.getItem('aws_user_name') || '',
+        email: localStorage.getItem('aws_user') || ''
+      });
+      return;
+    }
+    user.getUserAttributes((err, attributes) => {
+      if (err) {
+        console.error('[Auth] getUserProfile() — getUserAttributes failed:', err);
+        callback(err, null);
+        return;
+      }
+      const map = {};
+      (attributes || []).forEach((a) => { map[a.getName()] = a.getValue(); });
+      const name = map.name || localStorage.getItem('aws_user_name') || '';
+      const email = map.email || localStorage.getItem('aws_user') || '';
+      if (name) localStorage.setItem('aws_user_name', name);
+      callback(null, { name, email });
+    });
+  });
+}
+
+/**
+ * Updates the user's display name in Cognito (UpdateUserAttributes)
+ * and caches it locally. Resolves when Cognito confirms the change.
+ */
+function updateUserName(name) {
+  return new Promise((resolve, reject) => {
+    const user = getCognitoUser();
+    if (!user) {
+      localStorage.setItem('aws_user_name', name);
+      resolve();
+      return;
+    }
+    user.getSession((sessionErr) => {
+      if (sessionErr) { reject(sessionErr); return; }
+      const attr = new AmazonCognitoIdentity.CognitoUserAttribute({ Name: 'name', Value: name });
+      user.updateAttributes([attr], (err) => {
+        if (err) {
+          console.error('[Auth] updateUserName() — updateAttributes failed:', err);
+          reject(err);
+          return;
+        }
+        localStorage.setItem('aws_user_name', name);
+        resolve();
+      });
+    });
+  });
 }
 
 // ---------------------------------------------------------
