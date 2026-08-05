@@ -31,9 +31,42 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   renderErrorBanner(initError);
+  initDownloadButtons();
   initDropzone();
   initDangerZone();
 });
+
+// =========================================================
+// Download — a signed S3 URL with Content-Disposition:
+// attachment redirects the browser into a direct download.
+// Event delegation so it works for gallery cards + upload rows.
+// =========================================================
+function initDownloadButtons() {
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.photo-download, .row-download');
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const id = btn.getAttribute('data-photo-id');
+    if (id) downloadPhoto(id);
+  });
+}
+
+async function downloadPhoto(id) {
+  try {
+    if (typeof PhotoStore === 'undefined') return;
+    const url = await PhotoStore.getDownloadUrl(id);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = '';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } catch (err) {
+    console.error('[Upload] download failed:', err);
+    alert('Download failed:\n' + (err.message || err));
+  }
+}
 
 // =========================================================
 // Error banner — surfaces AWS credential / S3 problems
@@ -208,8 +241,15 @@ async function renderGallery() {
   grid.innerHTML = photos.map(photo => galleryCardHTML(photo, variant)).join('');
 }
 
+const DOWNLOAD_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
+
+function downloadButtonHTML(photo) {
+  return `<button class="photo-download" data-photo-id="${photo.id}" title="Download" aria-label="Download ${escapeHTML(photo.name)}">${DOWNLOAD_ICON}</button>`;
+}
+
 function galleryCardHTML(photo, variant) {
   const safeName = escapeHTML(photo.name);
+  const dl = downloadButtonHTML(photo);
 
   if (variant === 'dashboard') {
     return `
@@ -219,6 +259,7 @@ function galleryCardHTML(photo, variant) {
         <div class="photo-fav">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8Z"/></svg>
         </div>
+        ${dl}
         <div class="photo-meta">${safeName}</div>
       </div>`;
   }
@@ -228,6 +269,7 @@ function galleryCardHTML(photo, variant) {
       <div class="photo-card" data-photo-id="${photo.id}">
         <img src="${photo.url}" alt="${safeName}">
         <div class="photo-overlay"></div>
+        ${dl}
         <div class="photo-meta">${safeName} · ${formatMB(photo.size)}</div>
       </div>`;
   }
@@ -237,6 +279,7 @@ function galleryCardHTML(photo, variant) {
     <div class="photo-card" data-photo-id="${photo.id}">
       <img src="${photo.url}" alt="${safeName}">
       <div class="photo-overlay"></div>
+      ${dl}
       <div class="photo-meta">${safeName}</div>
     </div>`;
 }
@@ -266,6 +309,7 @@ function uploadRowHTML(photo) {
         <div class="file-name">${safeName}</div>
         <div class="progress-track"><div class="progress-fill done" style="width:100%"></div></div>
       </div>
+      <button class="row-action row-download" data-photo-id="${photo.id}" title="Download" aria-label="Download ${safeName}">${DOWNLOAD_ICON}</button>
       <div class="file-status done">Done · ${formatMB(photo.size)}</div>
       <div class="file-cancel" title="Remove">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>

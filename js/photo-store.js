@@ -131,6 +131,23 @@ const PhotoStore = (() => {
     return all.find(p => p.id === id) || null;
   }
 
+  /**
+   * Returns a signed S3 URL that forces a browser download
+   * (Content-Disposition: attachment) instead of displaying the image.
+   */
+  async function getDownloadUrl(id) {
+    const s3 = await getS3();
+    const name = (String(id).split('/').pop() || 'photo')
+      .replace(/^\d+_/, '')
+      .replace(/["\\]/g, '_')
+      .replace(/[^\w.\- ]+/g, '_');
+    return s3.getSignedUrl('getObject', {
+      Key: id,
+      Expires: 3600,
+      ResponseContentDisposition: `attachment; filename="${name}"`
+    });
+  }
+
   // -------------------------------------------------------
   // UPLOAD a file to S3
   // -------------------------------------------------------
@@ -257,6 +274,7 @@ const PhotoStore = (() => {
     getLastError: () => lastError,
     getAll,
     getById,
+    getDownloadUrl,
     add,
     remove,
     clear,
