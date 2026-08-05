@@ -5,6 +5,7 @@
 
 document.addEventListener('DOMContentLoaded', async () => {
   highlightActiveNavItem();
+  applyUserChrome(); // greeting + topbar avatar from cached user name
 
   // Phase 0: guarantee AWS Identity Pool credentials exist BEFORE any render.
   // If this fails (Identity Pool misconfigured, expired token, etc.) we show a
@@ -49,6 +50,22 @@ function deriveNameFromEmail(email) {
     .join(' ');
 }
 
+/** Best available display name: Cognito cache first, else email prefix. */
+function getDisplayName() {
+  const cached = localStorage.getItem('aws_user_name');
+  if (cached) return cached;
+  return deriveNameFromEmail(localStorage.getItem('aws_user') || '') || 'there';
+}
+
+/** Fills the greeting name + topbar avatar on every page. */
+function applyUserChrome() {
+  const name = getDisplayName();
+  const greeting = document.getElementById('greeting-name');
+  if (greeting) greeting.textContent = name;
+  const topAvatar = document.querySelector('.topbar .avatar');
+  if (topAvatar) topAvatar.textContent = name.trim().charAt(0).toUpperCase() || 'U';
+}
+
 async function initProfilePage() {
   const nameInput = document.getElementById('profile-name-input');
   if (!nameInput) return; // not the profile page
@@ -62,7 +79,7 @@ async function initProfilePage() {
   const editBtn = document.getElementById('edit-name-btn');
 
   let email = localStorage.getItem('aws_user') || '';
-  let displayName = localStorage.getItem('aws_user_name') || '';
+  let displayName = getDisplayName();
 
   // Prefer fresh Cognito attributes when the SDK is available.
   if (typeof getUserProfile === 'function') {
@@ -124,6 +141,7 @@ async function initProfilePage() {
         }
         displayName = newName;
         applyName(newName);
+        applyUserChrome();
         saveBtn.textContent = 'Saved ✓';
         setTimeout(() => { saveBtn.textContent = 'Save changes'; saveBtn.disabled = false; }, 1500);
       } catch (err) {
