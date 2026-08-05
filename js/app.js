@@ -6,6 +6,7 @@
 document.addEventListener('DOMContentLoaded', async () => {
   highlightActiveNavItem();
   applyUserChrome(); // greeting + topbar avatar from cached user name
+  initMobileNav();
 
   // Phase 0: guarantee AWS Identity Pool credentials exist BEFORE any render.
   // If this fails (Identity Pool misconfigured, expired token, etc.) we show a
@@ -152,6 +153,46 @@ async function initProfilePage() {
       }
     });
   }
+}
+
+// =========================================================
+// Mobile navigation — hamburger in the topbar slides the
+// sidebar in as an off-canvas drawer on small screens.
+// =========================================================
+function initMobileNav() {
+  const topbar = document.querySelector('.topbar');
+  const sidebar = document.querySelector('.sidebar');
+  if (!topbar || !sidebar) return;
+
+  const toggle = document.createElement('button');
+  toggle.className = 'menu-toggle';
+  toggle.type = 'button';
+  toggle.setAttribute('aria-label', 'Toggle navigation');
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M3 12h18"/><path d="M3 18h18"/></svg>';
+  topbar.insertBefore(toggle, topbar.firstChild);
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'nav-backdrop';
+
+  function setNav(open) {
+    document.body.classList.toggle('nav-open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) document.body.appendChild(backdrop);
+    else backdrop.remove();
+  }
+
+  toggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setNav(!document.body.classList.contains('nav-open'));
+  });
+  backdrop.addEventListener('click', () => setNav(false));
+  sidebar.addEventListener('click', (e) => {
+    if (e.target.closest('a')) setNav(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setNav(false);
+  });
 }
 
 // =========================================================
